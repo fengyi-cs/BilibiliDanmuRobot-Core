@@ -1,3 +1,6 @@
+//go:build localtest_entry
+// +build localtest_entry
+
 package main
 
 import (
