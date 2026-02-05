@@ -8,6 +8,9 @@ import (
 )
 
 func KeywordReply(danmu string, svcCtx *svc.ServiceContext, reply ...*entity.DanmuMsgTextReplyInfo) {
+	if svcCtx.Config == nil || !svcCtx.Config.KeywordReply {
+		return
+	}
 	if svcCtx.Config.KeywordReplyList != nil &&
 		len(svcCtx.Config.KeywordReplyList) > 0 {
 		for k, v := range svcCtx.Config.KeywordReplyList {

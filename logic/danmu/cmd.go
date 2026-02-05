@@ -25,6 +25,18 @@ func DoCMDProcess(msg, uid string, svcCtx *svc.ServiceContext) {
 			svcCtx.Autointerract.EntryEffect = true
 			svcCtx.Autointerract.WelcomeHighWealthy = true
 			logic.PushToBulletSender("已临时开启欢迎弹幕")
+		case "关闭礼物感谢":
+			svcCtx.Config.ThanksGift = false
+			logic.PushToBulletSender("已临时关闭礼物感谢")
+		case "开启礼物感谢":
+			svcCtx.Config.ThanksGift = true
+			logic.PushToBulletSender("已临时开启礼物感谢")
+		case "关闭关键词回复":
+			svcCtx.Config.KeywordReply = false
+			logic.PushToBulletSender("已临时关闭关键词回复")
+		case "开启关键词回复":
+			svcCtx.Config.KeywordReply = true
+			logic.PushToBulletSender("已临时开启关键词回复")
 		}
 	}
 }
