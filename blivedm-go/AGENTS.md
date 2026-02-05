@@ -28,5 +28,8 @@ blivedm-go/
 - pb/ is generated; avoid manual edits.
 - message/ mirrors Bilibili event types.
 
+Upstream reference (for protocol behavior):
+- https://github.com/Akegarasu/blivedm-go
+
 ## ANTI-PATTERNS (THIS PROJECT)
 - Do not edit pb/dmv2.pb.go manually.

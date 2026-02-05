@@ -4,9 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	log "github.com/zeromicro/go-zero/core/logx"
 	"net/http"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -14,6 +14,12 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/blivedm-go/api"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/blivedm-go/packet"
+	log "github.com/zeromicro/go-zero/core/logx"
+)
+
+const (
+	handleQueueSizePerWorker = 256
+	handleDropLogEvery       = 100
 )
 
 type Client struct {
@@ -32,6 +38,7 @@ type Client struct {
 	cancel              context.CancelFunc
 	done                <-chan struct{}
 	lock                sync.RWMutex
+	handleCh            chan packet.Packet
 }
 
 // NewClient 创建一个新的弹幕 client
@@ -80,7 +87,7 @@ func (c *Client) init() error {
 	roomInfo, err := api.GetRoomInfo(c.RoomID)
 	// 失败降级
 	if err != nil || roomInfo.Code != 0 {
-		return errors.New(fmt.Sprintf("room=%s init GetRoomInfo fialed, %s", c.RoomID, err))
+		return errors.New(fmt.Sprintf("room=%d init GetRoomInfo fialed, %v", c.RoomID, err))
 	}
 	c.RoomID = roomInfo.Data.RoomId
 	if c.host == "" {
@@ -121,6 +128,7 @@ retry:
 }
 
 func (c *Client) wsLoop() {
+	dropped := 0
 	for {
 		select {
 		case <-c.done:
@@ -138,7 +146,14 @@ func (c *Client) wsLoop() {
 				continue
 			}
 			for _, pkt := range packet.DecodePacket(data).Parse() {
-				go c.Handle(pkt)
+				select {
+				case c.handleCh <- pkt:
+				default:
+					dropped++
+					if dropped%handleDropLogEvery == 0 {
+						log.Errorf("packet handle queue full, dropped %d packets", dropped)
+					}
+				}
 			}
 		}
 	}
@@ -169,9 +184,36 @@ func (c *Client) Start() error {
 	if err := c.connect(); err != nil {
 		return err
 	}
+	c.startHandleWorkers()
 	go c.wsLoop()
 	go c.heartBeatLoop()
 	return nil
+}
+
+func (c *Client) startHandleWorkers() {
+	workerCount := runtime.GOMAXPROCS(0)
+	if workerCount < 1 {
+		workerCount = 1
+	}
+	queueSize := workerCount * handleQueueSizePerWorker
+	if queueSize < handleQueueSizePerWorker {
+		queueSize = handleQueueSizePerWorker
+	}
+	c.handleCh = make(chan packet.Packet, queueSize)
+	for i := 0; i < workerCount; i++ {
+		go c.handleWorker()
+	}
+}
+
+func (c *Client) handleWorker() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case pkt := <-c.handleCh:
+			c.Handle(pkt)
+		}
+	}
 }
 
 // Stop 停止弹幕 Client

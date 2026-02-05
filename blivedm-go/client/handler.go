@@ -92,7 +92,7 @@ func (c *Client) Handle(p packet.Packet) {
 		// 优先执行自定义 eventHandler ，会覆盖库内自带的 handler
 		f, ok := (*c.customEventHandlers)[cmd]
 		if ok {
-			go cover(func() { f(sb) })
+			cover(func() { f(sb) })
 			return
 		}
 		switch cmd {
@@ -101,49 +101,49 @@ func (c *Client) Handle(p packet.Packet) {
 			d := new(message.Danmaku)
 			d.Parse(p.Body)
 			for _, fn := range c.eventHandlers.danmakuMessageHandlers {
-				go cover(func() { fn(d) })
+				cover(func() { fn(d) })
 			}
 			// 醒目留言
 		case "SUPER_CHAT_MESSAGE":
 			s := new(message.SuperChat)
 			s.Parse(p.Body)
 			for _, fn := range c.eventHandlers.superChatHandlers {
-				go cover(func() { fn(s) })
+				cover(func() { fn(s) })
 			}
 			// 礼物
 		case "SEND_GIFT":
 			g := new(message.Gift)
 			g.Parse(p.Body)
 			for _, fn := range c.eventHandlers.giftHandlers {
-				go cover(func() { fn(g) })
+				cover(func() { fn(g) })
 			}
 			// 大航海
 		case "GUARD_BUY":
 			g := new(message.GuardBuy)
 			g.Parse(p.Body)
 			for _, fn := range c.eventHandlers.guardBuyHandlers {
-				go cover(func() { fn(g) })
+				cover(func() { fn(g) })
 			}
 			// 开播
 		case "LIVE":
 			l := new(message.LiveStart)
 			l.Parse(p.Body)
 			for _, fn := range c.eventHandlers.liveStartHandlers {
-				go cover(func() { fn(l) })
+				cover(func() { fn(l) })
 			}
 			//下播
 		case "PREPARING":
 			l := new(message.LiveStop)
 			l.Parse(p.Body)
 			for _, fn := range c.eventHandlers.liveStopHandlers {
-				go cover(func() { fn(l) })
+				cover(func() { fn(l) })
 			}
 		// 用户 toast
 		case "USER_TOAST_MSG":
 			u := new(message.UserToast)
 			u.Parse(p.Body)
 			for _, fn := range c.eventHandlers.userToastHandlers {
-				go cover(func() { fn(u) })
+				cover(func() { fn(u) })
 			}
 		default:
 			if _, ok := knownCMDMap[cmd]; ok {

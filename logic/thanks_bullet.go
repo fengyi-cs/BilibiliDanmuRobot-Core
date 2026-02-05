@@ -1,15 +1,19 @@
 package logic
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
+	"text/template"
+	"time"
+
 	"github.com/xbclub/BilibiliDanmuRobot-Core/entity"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/svc"
-	"sync"
-	"time"
+	"github.com/zeromicro/go-zero/core/logx"
 )
 
 // 检测到礼物，push [uname]->[giftName]->[cost]，number+1
@@ -25,6 +29,19 @@ type GiftThanksGiver struct {
 	locked               *sync.Mutex
 	tableMu              sync.RWMutex
 	giftChan             chan *entity.SendGiftText
+	templates            *giftThanksTemplates
+}
+
+type giftThanksTemplates struct {
+	summary *template.Template
+	at      *template.Template
+	boss    *template.Template
+}
+
+type giftThanksTemplateData struct {
+	Username    string
+	GiftSummary string
+	TotalCost   int
 }
 
 func PushToGiftChan(g *entity.SendGiftText) {
@@ -42,6 +59,7 @@ func PushToGuardChan(g *entity.GuardBuyText, reply ...*entity.DanmuMsgTextReplyI
 }
 
 func ThanksGift(ctx context.Context, svcCtx *svc.ServiceContext) {
+	templates := initGiftThanksTemplates(svcCtx)
 
 	thanksGiver = &GiftThanksGiver{
 		giftNameUidTable:     make(map[string]int),
@@ -51,6 +69,7 @@ func ThanksGift(ctx context.Context, svcCtx *svc.ServiceContext) {
 		locked:               new(sync.Mutex),
 		tableMu:              sync.RWMutex{},
 		giftChan:             make(chan *entity.SendGiftText, 1000),
+		templates:            templates,
 	}
 
 	var g *entity.SendGiftText
@@ -92,17 +111,27 @@ func ThanksGift(ctx context.Context, svcCtx *svc.ServiceContext) {
 			if svcCtx.Config.BlindBoxProfitLossStat && g.Data.BlindGift.OriginalGiftName != "" {
 				//fmt.Printf("盲盒: ")
 				if t, ok := thanksGiver.giftBlindBoxTimer[g.Data.UID]; !ok || t == nil {
-					thanksGiver.giftBlindBoxTimer[g.Data.UID] = time.NewTimer(time.Duration(svcCtx.Config.ThanksGiftTimeout) * time.Second)
-					go func(t *time.Timer) {
-						for {
-							<-t.C
+					uid := g.Data.UID
+					timer := time.NewTimer(time.Duration(svcCtx.Config.ThanksGiftTimeout) * time.Second)
+					thanksGiver.giftBlindBoxTimer[uid] = timer
+					go func(uid int, t *time.Timer) {
+						select {
+						case <-t.C:
 							thanksGiver.locked.Lock()
+							if thanksGiver.giftBlindBoxTimer[uid] == t {
+								thanksGiver.giftBlindBoxTimer[uid] = nil
+							}
 							summarizeBlindGift(svcCtx.Config.DanmuLen, svcCtx)
 							thanksGiver.locked.Unlock()
-							t.Stop()
-							thanksGiver.giftBlindBoxTimer[g.Data.UID] = nil
+						case <-ctx.Done():
+							thanksGiver.locked.Lock()
+							if thanksGiver.giftBlindBoxTimer[uid] == t {
+								thanksGiver.giftBlindBoxTimer[uid] = nil
+							}
+							thanksGiver.locked.Unlock()
 						}
-					}(thanksGiver.giftBlindBoxTimer[g.Data.UID])
+						t.Stop()
+					}(uid, timer)
 				}
 
 				if thanksGiver.giftBlindBoxTimer[g.Data.UID] != nil {
@@ -197,21 +226,14 @@ func summarizeGift(danmuLen int, minCost int, svcCtx *svc.ServiceContext) {
 		}
 
 		msgShort := ""
-
-		if !svcCtx.Config.ThanksGiftUseAt {
-			msg = "感谢" + name + "的"
-		} else {
-			msg = "感谢"
-		}
 		for k, v := range giftstring {
 			if k == 0 {
-				msg += v
 				msgShort = v
 			} else {
-				msg += "，" + v
 				msgShort += "，" + v
 			}
 		}
+		msg = buildGiftThanksMessage(svcCtx.Config.ThanksGiftUseAt, name, msgShort, sumCost, thanksGiver.templates)
 
 		ms := []rune(msg)
 		if sumCost < minCost {
@@ -240,8 +262,90 @@ func summarizeGift(danmuLen int, minCost int, svcCtx *svc.ServiceContext) {
 		//fmt.Println("礼物-----", name, giftstring)
 		// 总打赏高于x元，加一句大气
 		if sumCost >= 50000 { // 50元
-			PushToBulletSender(name + "老板大气大气")
+			bossMsg := buildGiftBossMessage(name, msgShort, sumCost, thanksGiver.templates)
+			PushToBulletSender(bossMsg)
 		}
 		delete(thanksGiver.giftNotBlindBoxTable, name)
 	}
+}
+
+func initGiftThanksTemplates(svcCtx *svc.ServiceContext) *giftThanksTemplates {
+	if svcCtx == nil || svcCtx.Config == nil {
+		return &giftThanksTemplates{}
+	}
+
+	templates := &giftThanksTemplates{}
+	if svcCtx.Config.ThanksGiftTemplate != "" {
+		if tmpl, err := template.New("thanks_gift_summary").Parse(svcCtx.Config.ThanksGiftTemplate); err != nil {
+			logx.Errorf("礼物感谢模板解析失败(非@): %v", err)
+		} else {
+			templates.summary = tmpl
+		}
+	}
+	if svcCtx.Config.ThanksGiftAtTemplate != "" {
+		if tmpl, err := template.New("thanks_gift_at").Parse(svcCtx.Config.ThanksGiftAtTemplate); err != nil {
+			logx.Errorf("礼物感谢模板解析失败(@): %v", err)
+		} else {
+			templates.at = tmpl
+		}
+	}
+	if svcCtx.Config.ThanksGiftBossTemplate != "" {
+		if tmpl, err := template.New("thanks_gift_boss").Parse(svcCtx.Config.ThanksGiftBossTemplate); err != nil {
+			logx.Errorf("礼物感谢模板解析失败(大气): %v", err)
+		} else {
+			templates.boss = tmpl
+		}
+	}
+
+	return templates
+}
+
+func buildGiftThanksMessage(useAt bool, username string, giftSummary string, totalCost int, templates *giftThanksTemplates) string {
+	data := giftThanksTemplateData{
+		Username:    username,
+		GiftSummary: giftSummary,
+		TotalCost:   totalCost,
+	}
+	if useAt {
+		if templates != nil && templates.at != nil {
+			if msg, err := renderGiftThanksTemplate(templates.at, data); err != nil {
+				logx.Errorf("礼物感谢模板执行失败(@): %v", err)
+			} else {
+				return msg
+			}
+		}
+		return "感谢" + giftSummary
+	}
+	if templates != nil && templates.summary != nil {
+		if msg, err := renderGiftThanksTemplate(templates.summary, data); err != nil {
+			logx.Errorf("礼物感谢模板执行失败(非@): %v", err)
+		} else {
+			return msg
+		}
+	}
+	return "感谢" + username + "的" + giftSummary
+}
+
+func buildGiftBossMessage(username string, giftSummary string, totalCost int, templates *giftThanksTemplates) string {
+	data := giftThanksTemplateData{
+		Username:    username,
+		GiftSummary: giftSummary,
+		TotalCost:   totalCost,
+	}
+	if templates != nil && templates.boss != nil {
+		if msg, err := renderGiftThanksTemplate(templates.boss, data); err != nil {
+			logx.Errorf("礼物感谢模板执行失败(大气): %v", err)
+		} else {
+			return msg
+		}
+	}
+	return username + "老板大气大气"
+}
+
+func renderGiftThanksTemplate(tmpl *template.Template, data giftThanksTemplateData) (string, error) {
+	var buf bytes.Buffer
+	if err := tmpl.Execute(&buf, data); err != nil {
+		return "", err
+	}
+	return buf.String(), nil
 }

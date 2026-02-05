@@ -3,6 +3,8 @@
 ## OVERVIEW
 Go core for Bilibili danmu handling; layered handler/logic/http/svc.
 
+This module is reused by the app module via `replace` in `BilibiliDanmuRobot-app/go.mod`.
+
 ## STRUCTURE
 ```
 BilibiliDanmuRobot-Core/
@@ -25,12 +27,17 @@ BilibiliDanmuRobot-Core/
 | Service context | svc/servicecontext.go | Config + DB models |
 | Test context | svc/test_context.go | NewTestServiceContext() |
 | Entities | entity/ | response and DTO types |
+| Shared helpers | utiles/ | `GenerateQr()` used by login flows |
 
 ## CONVENTIONS
 - Layer flow: handler -> logic -> http/svc.
 - Config is centralized in config/.
 - Tests are build-tagged mains in test/ (localtest*).
+- Core expects runtime files under working directory: `etc/`, `token/`, `logs/`, `db/`.
 
 ## ANTI-PATTERNS (THIS PROJECT)
 - Avoid absolute replace paths in go.mod.
 - Do not mix test mains without build tags.
+- Do not edit generated files:
+  - `entity/types.go` (goctl)
+  - `blivedm-go/pb/*.pb.go` (protoc)

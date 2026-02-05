@@ -1,20 +1,26 @@
-# 弹幕机器人核心部分
-- 环境：go 1.20+
-### 开发调试方式
+# BilibiliDanmuRobot-Core
+
+本模块是 BDR 的核心逻辑（弹幕/礼物处理、配置、HTTP 调用等），并内嵌 `blivedm-go`。
+
+## 文档入口
+
+- `docs/README.md`
+
+## 环境
+
+- Go：以 `go.mod` 为准（当前是 Go 1.24）
+
+## 本地测试（build tags）
+
+Core 的测试工具是 build-tagged mains（在 `BilibiliDanmuRobot-Core/test/`）：
+
 ```bash
-go mod tidy
-go run test/test.go
+go -C BilibiliDanmuRobot-Core build -tags=localtest ./test
+go -C BilibiliDanmuRobot-Core build -tags=localtest_entry ./test
 ```
-### 本地测试 tags
-```
-# 仅编译基础 test
-go build -tags=localtest ./test
 
-# AI 测试
-go build -tags=localtest_ai ./test
+注：`localtest_ai` tag 存在，但 AI 功能规划在 v2；v1 文档不以 AI 为主。
 
-# 进房欢迎测试
-go build -tags=localtest_entry ./test
-```
-### 鸣谢
-https://github.com/Akegarasu/blivedm-go
+## 鸣谢
+
+- https://github.com/Akegarasu/blivedm-go
