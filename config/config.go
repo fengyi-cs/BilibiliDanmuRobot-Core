@@ -27,14 +27,39 @@ type Config struct {
 	TalkRobotCmd  string   `json:",default=test"`                                // 机器人聊天关键字
 	FuzzyMatchCmd bool     `json:",default=false"`                               // 模糊匹配关键字
 	RobotName     string   `json:",default=花花"`                                  // 机器人名称
-	RobotMode     string   `json:",default=QingYunKe,options=QingYunKe|ChatGPT"` // 机器人服务
-	ChatGPT       struct { // GPT的配置
+	// DEPRECATED: use AI instead
+	RobotMode string   `json:",default=QingYunKe,options=QingYunKe|ChatGPT"` // 机器人服务
+	// DEPRECATED: use AI instead
+	ChatGPT struct { // GPT的配置
 		APIUrl   string `json:",default=https://api.openai.com/v1"`
 		APIToken string `json:",optional"`
 		Prompt   string `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
 		Limit    bool   `json:",default=true"`
 		Model    string `json:",default=gpt-4o-mini"`
 	}
+
+	// AI v2 AI subsystem configuration
+	AI struct {
+		Enabled         bool   `json:",default=false"`
+		PrimaryProvider string `json:",default=openai,options=openai|qingyunke"`
+		PrimaryConfig   struct {
+			APIUrl      string  `json:",default=https://api.openai.com/v1"`
+			APIToken    string  `json:",optional"`
+			Model       string  `json:",default=gpt-4o-mini"`
+			Temperature float64 `json:",default=0.7,optional"`
+			MaxTokens   int     `json:",default=0,optional"`
+		} `json:",optional"`
+		FallbackProvider string `json:",default=qingyunke,optional"`
+		FallbackConfig   struct {
+			APIUrl string `json:",default=http://api.qingyunke.com,optional"`
+		} `json:",optional"`
+		Prompt          string  `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
+		MemoryEnabled   bool    `json:",default=true"`
+		QPSLimit        float64 `json:",default=1"`
+		UserCooldownSec int     `json:",default=5"`
+		RetryCount      int     `json:",default=1"`
+		FallbackText    string  `json:",default=猴屁股要被玩坏啦(｡•́︿•̀｡) ♥"`
+	} `json:",optional"`
 
 	// 欢迎配置
 	InteractWord       bool       `json:",default=false"`         // 欢迎弹幕开关
