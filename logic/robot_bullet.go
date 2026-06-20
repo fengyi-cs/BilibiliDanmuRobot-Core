@@ -2,32 +2,66 @@ package logic
 
 import (
 	"context"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/subsystem"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/entity"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/http"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/svc"
 	"github.com/zeromicro/go-zero/core/logx"
-	"regexp"
-	"strings"
 )
 
 var robot *BulletRobot
 
 type BulletRobot struct {
 	bulletRobotChan chan entity.Bullet
+	ai              *subsystem.Subsystem // may be nil if AI v2 is disabled (legacy mode)
 }
 
-func PushToBulletRobot(content string, reply ...*entity.DanmuMsgTextReplyInfo) {
+// PushToBulletRobot enqueues a robot reply request. uid is the sender's user id
+// used for per-user rate limiting (pass 0 for non-user-triggered pushes).
+func PushToBulletRobot(content string, uid int64, reply ...*entity.DanmuMsgTextReplyInfo) {
 	logx.Infof("PushToBulletRobot成功：%s", content)
 	buttle := entity.Bullet{
 		Msg:   content,
+		UID:   uid,
 		Reply: reply,
 	}
 	robot.bulletRobotChan <- buttle
 }
 
 func StartBulletRobot(ctx context.Context, svcCtx *svc.ServiceContext) {
+	ai, err := subsystem.New(subsystem.Config{
+		RoomID:    int64(svcCtx.Config.RoomId),
+		AIConfig:  *svcCtx.Config,
+		RobotName: svcCtx.Config.RobotName,
+	})
+	if err != nil {
+		logx.Errorf("初始化AI子系统失败，回退到传统模式：%v", err)
+		ai = nil
+	}
+
 	robot = &BulletRobot{
 		bulletRobotChan: make(chan entity.Bullet, 1000),
+		ai:              ai,
+	}
+
+	// Start the memory eviction ticker only when the AI subsystem is active.
+	if robot.ai != nil {
+		go func() {
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					robot.ai.Evict()
+				}
+			}
+		}()
 	}
 
 	var content entity.Bullet
@@ -37,13 +71,28 @@ func StartBulletRobot(ctx context.Context, svcCtx *svc.ServiceContext) {
 		case <-ctx.Done():
 			goto END
 		case content = <-robot.bulletRobotChan:
-			handleRobotBullet(content, svcCtx)
+			handleRobotBullet(ctx, content, svcCtx)
 		}
 	}
 END:
 }
 
-func handleRobotBullet(content entity.Bullet, svcCtx *svc.ServiceContext) {
+func handleRobotBullet(ctx context.Context, content entity.Bullet, svcCtx *svc.ServiceContext) {
+	// AI v2 path: use the wired subsystem when enabled.
+	if robot.ai != nil {
+		reply, _ := robot.ai.Chat(ctx, content.UID, content.Msg)
+		if reply == "" {
+			// Rate-limited (or empty reply); drop silently.
+			return
+		}
+		for _, v := range splitRobotReply(reply, svcCtx) {
+			PushToBulletSender(v, content.Reply...)
+		}
+		logx.Infof("机器人回复：%s", reply)
+		return
+	}
+
+	// Legacy path: AI disabled — preserve the original ChatGPT/QingYunKe branching.
 	var err error
 	var reply string
 	if svcCtx.Config.RobotMode == "ChatGPT" {

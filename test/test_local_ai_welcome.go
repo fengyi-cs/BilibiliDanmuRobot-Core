@@ -58,7 +58,7 @@ func main() {
 	// 模拟一条弹幕触发 AI 回复
 	testContent := "你好，今天吃什么？"
 	fmt.Println("[用户发送弹幕]：", testContent)
-	logic.PushToBulletRobot(testContent)
+	logic.PushToBulletRobot(testContent, 0)
 
 	// 等待一会儿输出
 	time.Sleep(6 * time.Second)

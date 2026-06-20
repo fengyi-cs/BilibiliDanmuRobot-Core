@@ -5,6 +5,7 @@ import (
 	"github.com/xbclub/BilibiliDanmuRobot-Core/entity"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/logic"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/svc"
+	"strconv"
 	"strings"
 )
 
@@ -52,7 +53,11 @@ func DoDanmuProcess(msg string, svcCtx *svc.ServiceContext, reply ...*entity.Dan
 	}
 	//如果发现弹幕在@我，那么调用机器人进行回复
 	if len(content) > 0 && len(svcCtx.Config.TalkRobotCmd) > 0 && msg != svcCtx.Config.EntryMsg {
-		logic.PushToBulletRobot(content, reply...)
+		var uid int64
+		if len(reply) > 0 && reply[0] != nil {
+			uid, _ = strconv.ParseInt(reply[0].ReplyUid, 10, 64)
+		}
+		logic.PushToBulletRobot(content, uid, reply...)
 	}
 }
 

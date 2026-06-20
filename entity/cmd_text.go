@@ -15,6 +15,7 @@ type DanmuMsgTextReplyInfo struct {
 
 type Bullet struct {
 	Msg   string
+	UID   int64
 	Reply []*DanmuMsgTextReplyInfo
 }
 
