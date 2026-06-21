@@ -7,6 +7,8 @@ package subsystem
 
 import (
 	"context"
+	"database/sql"
+	"path/filepath"
 	"strconv"
 	"time"
 
@@ -16,24 +18,33 @@ import (
 	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/provider"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/router"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/stats"
+	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/store"
 )
 
 const (
-	memoryWindowSize = 20
+	// memoryWindowSize is the number of stored messages kept per user.
+	// 20 conversation rounds = user + assistant each round = 40 messages.
+	memoryWindowSize = 40
 	memoryTTL        = 48 * time.Hour
+	// statsRetention bounds how long call-stat rows are kept before Cleanup.
+	statsRetention = 30 * 24 * time.Hour
 )
 
 // Subsystem is the wired-up AI system for a single room worker.
-// It holds a Router, Memory Store, Limiter, and Stats Counter.
+// It owns a per-room SQLite database shared by memory and stats.
 type Subsystem struct {
 	router  *router.Router
 	memory  *memory.Store
 	limiter *limiter.Limiter
-	stats   *stats.Counter
+	stats   *stats.Recorder
+	db      *sql.DB
 	prompt  string
 	roomID  int64
 
-	fallbackText string
+	memoryEnabled bool
+	primaryName   string
+	model         string
+	fallbackText  string
 }
 
 // Config carries everything needed to build a Subsystem from config.AI.
@@ -90,20 +101,67 @@ func New(cfg Config) (*Subsystem, error) {
 		RetryCount:   ai.RetryCount,
 	})
 
-	// No summarizer yet — auto-summary via AI is a future task.
-	store := memory.NewStore(memoryWindowSize, memoryTTL, nil)
+	// Open the per-room SQLite database shared by memory and stats.
+	dbDir := cfg.AIConfig.DBPath
+	if dbDir == "" {
+		dbDir = "./db"
+	}
+	dbPath := filepath.Join(dbDir, "ai", strconv.FormatInt(cfg.RoomID, 10)+".db")
+	db, err := store.Open(dbPath)
+	if err != nil {
+		return nil, err
+	}
+
+	// Real summarizer: compress the oldest history directly via the primary
+	// provider, bypassing both the limiter and the router (summaries are not
+	// user-triggered and must not consume the rate budget or fall back).
+	summarizer := newSummarizer(primary, primaryCfg)
+
+	mem, err := memory.NewStore(db, cfg.RoomID, memoryWindowSize, memoryTTL, summarizer)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+
+	rec, err := stats.NewRecorder(db, cfg.RoomID)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
 
 	lim := limiter.NewLimiter(ai.QPSLimit, time.Duration(ai.UserCooldownSec)*time.Second)
 
 	return &Subsystem{
-		router:       r,
-		memory:       store,
-		limiter:      lim,
-		stats:        &stats.Counter{},
-		prompt:       ai.Prompt,
-		roomID:       cfg.RoomID,
-		fallbackText: ai.FallbackText,
+		router:        r,
+		memory:        mem,
+		limiter:       lim,
+		stats:         rec,
+		db:            db,
+		prompt:        ai.Prompt,
+		roomID:        cfg.RoomID,
+		memoryEnabled: ai.MemoryEnabled,
+		primaryName:   primaryName,
+		model:         ai.PrimaryConfig.Model,
+		fallbackText:  ai.FallbackText,
 	}, nil
+}
+
+// newSummarizer returns a memory.Summarizer that compresses a slice of messages
+// into a short (<=200 char) summary using the primary provider directly.
+func newSummarizer(primary provider.Provider, cfg provider.Config) memory.Summarizer {
+	return func(ctx context.Context, msgs []provider.Message) (string, error) {
+		prompt := make([]provider.Message, 0, len(msgs)+1)
+		prompt = append(prompt, provider.Message{
+			Role:    "system",
+			Content: "请把下面的对话压缩成一段不超过200字的简短摘要，保留关键信息和用户偏好，只输出摘要本身。",
+		})
+		prompt = append(prompt, msgs...)
+		summary, _, err := primary.Chat(ctx, prompt, cfg)
+		if err != nil {
+			return "", err
+		}
+		return summary, nil
+	}
 }
 
 // Chat processes a user message and returns the reply.
@@ -115,41 +173,62 @@ func (s *Subsystem) Chat(ctx context.Context, uid int64, userMsg string) (string
 		return "", nil
 	}
 
-	// 2. Build messages: system prompt + memory history + new user message.
+	// 2. Build messages: system prompt + per-user memory history + new message.
 	var messages []provider.Message
 	if s.prompt != "" {
 		messages = append(messages, provider.Message{Role: "system", Content: s.prompt})
 	}
-	messages = append(messages, s.memory.Get(s.roomID)...)
+	if s.memoryEnabled {
+		if history, err := s.memory.Get(uid); err == nil {
+			messages = append(messages, history...)
+		}
+	}
 	userMessage := provider.Message{Role: "user", Content: userMsg}
 	messages = append(messages, userMessage)
 
-	// 3. Route the request (never errors).
-	reply, _, _ := s.router.Chat(ctx, messages, nil)
+	// 3. Route the request (never errors) and measure latency + tokens.
+	start := time.Now()
+	reply, usage, _ := s.router.Chat(ctx, messages, nil)
+	latencyMs := time.Since(start).Milliseconds()
 
-	// 4. Update stats.
-	s.stats.Total.Add(1)
-	if reply == s.fallbackText {
-		s.stats.Fallback.Add(1)
-	} else {
-		s.stats.Success.Add(1)
+	// 4. Record the call outcome. A reply equal to the fallback text means no
+	//    real provider answered, so it counts as a non-success call.
+	success := reply != s.fallbackText
+	_ = s.stats.Record(stats.Call{
+		Success:   success,
+		LatencyMs: latencyMs,
+		Tokens:    usage.TotalTokens,
+		Provider:  s.primaryName,
+		Model:     s.model,
+	})
+
+	// 5. Persist the conversation turn only when a real reply was produced.
+	if s.memoryEnabled && success {
+		_ = s.memory.Append(ctx, uid, userMessage)
+		_ = s.memory.Append(ctx, uid, provider.Message{Role: "assistant", Content: reply})
 	}
 
-	// 5. Persist conversation turn to memory.
-	_ = s.memory.Append(ctx, s.roomID, userMessage)
-	_ = s.memory.Append(ctx, s.roomID, provider.Message{Role: "assistant", Content: reply})
-
-	// 6. Return reply with no error (router.Chat never errors).
 	return reply, nil
 }
 
-// Stats returns a snapshot of AI call outcomes.
-func (s *Subsystem) Stats() stats.Snapshot {
+// Stats returns a snapshot of AI call outcomes for this room.
+func (s *Subsystem) Stats() (stats.Snapshot, error) {
 	return s.stats.Snap()
 }
 
-// Evict removes idle rooms from the conversation memory store.
+// Evict trims idle conversation history and prunes old call-stat rows.
 // Call periodically (e.g. from an hourly ticker).
 func (s *Subsystem) Evict() {
-	s.memory.Evict()
+	if s.memoryEnabled {
+		_ = s.memory.Evict()
+	}
+	_ = s.stats.Cleanup(statsRetention)
+}
+
+// Close releases the per-room database. Safe to call on a nil Subsystem.
+func (s *Subsystem) Close() error {
+	if s == nil || s.db == nil {
+		return nil
+	}
+	return s.db.Close()
 }

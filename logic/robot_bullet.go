@@ -2,10 +2,9 @@ package logic
 
 import (
 	"context"
-	"regexp"
-	"strings"
 	"time"
 
+	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/reply"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/core/ai/subsystem"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/entity"
 	"github.com/xbclub/BilibiliDanmuRobot-Core/http"
@@ -50,6 +49,7 @@ func StartBulletRobot(ctx context.Context, svcCtx *svc.ServiceContext) {
 
 	// Start the memory eviction ticker only when the AI subsystem is active.
 	if robot.ai != nil {
+		defer robot.ai.Close()
 		go func() {
 			ticker := time.NewTicker(time.Hour)
 			defer ticker.Stop()
@@ -118,34 +118,8 @@ func handleRobotBullet(ctx context.Context, content entity.Bullet, svcCtx *svc.S
 
 }
 
-// 将机器人回复语句中的 {br} 进行分割
-// b站弹幕一次只能发20个字符，需要切分
+// 将机器人回复语句中的 {br} 进行分割并清洗（菲菲替换、{face:} 清除）。
+// 实际的 b 站弹幕长度切分由 send_bullet.go 按 DanmuLen 处理，这里不再截断。
 func splitRobotReply(content string, svcCtx *svc.ServiceContext) []string {
-
-	// 将机器人回复中的菲菲替换为橘子
-	content = strings.ReplaceAll(content, "菲菲", svcCtx.Config.RobotName)
-	re, _ := regexp.Compile(`\{face\:.*\}`)
-	content = re.ReplaceAllString(content, "")
-
-	//var res []string
-	reply := strings.Split(content, "{br}")
-
-	//for _, r := range reply {
-	//	// 长度大于20再分割
-	//	zh := []rune(r)
-	//	if len(zh) > 20 {
-	//		i := 0
-	//		for i < len(zh) {
-	//			if i+20 > len(zh) {
-	//				res = append(res, string(zh[i:]))
-	//			} else {
-	//				res = append(res, string(zh[i:i+20]))
-	//			}
-	//			i += 20
-	//		}
-	//	} else {
-	//		res = append(res, string(zh))
-	//	}
-	//}
-	return reply
+	return reply.Split(content, svcCtx.Config.RobotName)
 }
