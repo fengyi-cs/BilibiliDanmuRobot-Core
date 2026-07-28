@@ -86,7 +86,9 @@ func New(cfg Config) (*Subsystem, error) {
 	var fallback provider.Provider
 	if ai.FallbackProvider != "" {
 		fallbackCfg := provider.Config{
-			"api_url": ai.FallbackConfig.APIUrl,
+			"api_url":   ai.FallbackConfig.APIUrl,
+			"api_token": ai.FallbackConfig.APIToken,
+			"model":     ai.FallbackConfig.Model,
 		}
 		fallback, err = provider.Get(ai.FallbackProvider, fallbackCfg)
 		if err != nil {

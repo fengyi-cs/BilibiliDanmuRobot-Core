@@ -24,11 +24,11 @@ type Config struct {
 	KeywordReplyList map[string]string `json:",optional"`      // 关键词回复列表
 
 	// AI聊天相关
-	TalkRobotCmd  string   `json:",default=test"`                                // 机器人聊天关键字
-	FuzzyMatchCmd bool     `json:",default=false"`                               // 模糊匹配关键字
-	RobotName     string   `json:",default=花花"`                                  // 机器人名称
+	TalkRobotCmd  string `json:",default=test"`  // 机器人聊天关键字
+	FuzzyMatchCmd bool   `json:",default=false"` // 模糊匹配关键字
+	RobotName     string `json:",default=花花"`    // 机器人名称
 	// DEPRECATED: use AI instead
-	RobotMode string   `json:",default=QingYunKe,options=QingYunKe|ChatGPT"` // 机器人服务
+	RobotMode string `json:",default=QingYunKe,options=QingYunKe|ChatGPT"` // 机器人服务
 	// DEPRECATED: use AI instead
 	ChatGPT struct { // GPT的配置
 		APIUrl   string `json:",default=https://api.openai.com/v1"`
@@ -51,7 +51,9 @@ type Config struct {
 		} `json:",optional"`
 		FallbackProvider string `json:",default=qingyunke,optional"`
 		FallbackConfig   struct {
-			APIUrl string `json:",default=http://api.qingyunke.com,optional"`
+			APIUrl   string `json:",default=http://api.qingyunke.com,optional"`
+			APIToken string `json:",optional"`
+			Model    string `json:",optional"`
 		} `json:",optional"`
 		Prompt          string  `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
 		MemoryEnabled   bool    `json:",default=true"`
