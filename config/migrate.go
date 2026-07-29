@@ -3,6 +3,7 @@ package config
 import (
 	"io"
 	"os"
+	"strings"
 
 	"github.com/zeromicro/go-zero/core/logx"
 )
@@ -15,7 +16,8 @@ func MigrateFromLegacy(cfg *Config, configFilePath string) {
 	if cfg.AI.Enabled {
 		return // already migrated
 	}
-	if cfg.RobotMode == "" && cfg.ChatGPT.APIToken == "" {
+	legacyMode := strings.TrimSpace(cfg.RobotMode)
+	if !strings.EqualFold(legacyMode, "ChatGPT") && !strings.EqualFold(legacyMode, "QingYunKe") {
 		return // nothing to migrate
 	}
 
@@ -27,8 +29,17 @@ func MigrateFromLegacy(cfg *Config, configFilePath string) {
 		}
 	}
 
-	// Perform migration
+	// Perform migration. Legacy QingYunKe is a primary provider, not an
+	// implicit fallback attached to an otherwise unconfigured OpenAI client.
 	cfg.AI.Enabled = true
+	if strings.EqualFold(legacyMode, "QingYunKe") {
+		cfg.AI.PrimaryProvider = "qingyunke"
+		cfg.AI.PrimaryConfig.APIUrl = "http://api.qingyunke.com"
+		cfg.AI.FallbackProvider = ""
+		logx.Infof("config migration: migrated RobotMode=%s to AI provider qingyunke", cfg.RobotMode)
+		return
+	}
+
 	cfg.AI.PrimaryProvider = "openai"
 	cfg.AI.PrimaryConfig.APIUrl = cfg.ChatGPT.APIUrl
 	if cfg.AI.PrimaryConfig.APIUrl == "" {
@@ -41,12 +52,6 @@ func MigrateFromLegacy(cfg *Config, configFilePath string) {
 	}
 	if cfg.ChatGPT.Prompt != "" {
 		cfg.AI.Prompt = cfg.ChatGPT.Prompt
-	}
-
-	// If old mode was QingYunKe, set as fallback
-	if cfg.RobotMode == "QingYunKe" {
-		cfg.AI.FallbackProvider = "qingyunke"
-		cfg.AI.FallbackConfig.APIUrl = "http://api.qingyunke.com"
 	}
 
 	logx.Infof("config migration: migrated RobotMode=%s ChatGPT config to AI subtree", cfg.RobotMode)

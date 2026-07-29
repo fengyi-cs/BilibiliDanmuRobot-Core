@@ -6,21 +6,11 @@ import (
 )
 
 func TestMigrateFromLegacy_ChatGPT(t *testing.T) {
-	cfg := &Config{
-		RobotMode: "ChatGPT",
-		ChatGPT: struct {
-			APIUrl   string `json:",default=https://api.openai.com/v1"`
-			APIToken string `json:",optional"`
-			Prompt   string `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
-			Limit    bool   `json:",default=true"`
-			Model    string `json:",default=gpt-4o-mini"`
-		}{
-			APIUrl:   "https://api.openai.com/v1",
-			APIToken: "sk-test123",
-			Model:    "gpt-4o-mini",
-			Prompt:   "test prompt",
-		},
-	}
+	cfg := &Config{RobotMode: "ChatGPT"}
+	cfg.ChatGPT.APIUrl = "https://api.openai.com/v1"
+	cfg.ChatGPT.APIToken = "sk-test123"
+	cfg.ChatGPT.Model = "gpt-4o-mini"
+	cfg.ChatGPT.Prompt = "test prompt"
 
 	// Write a temp config file for backup test
 	f, _ := os.CreateTemp("", "cfg*.yaml")
@@ -63,16 +53,8 @@ func TestMigrateFromLegacy_AlreadyMigrated(t *testing.T) {
 }
 
 func TestMigrateFromLegacy_CorruptBackupPath(t *testing.T) {
-	cfg := &Config{
-		RobotMode: "ChatGPT",
-		ChatGPT: struct {
-			APIUrl   string `json:",default=https://api.openai.com/v1"`
-			APIToken string `json:",optional"`
-			Prompt   string `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
-			Limit    bool   `json:",default=true"`
-			Model    string `json:",default=gpt-4o-mini"`
-		}{APIToken: "sk-test"},
-	}
+	cfg := &Config{RobotMode: "ChatGPT"}
+	cfg.ChatGPT.APIToken = "sk-test"
 
 	// Non-existent file path - backup will fail, migration should abort gracefully
 	MigrateFromLegacy(cfg, "/nonexistent/path/cfg.yaml")
@@ -80,5 +62,31 @@ func TestMigrateFromLegacy_CorruptBackupPath(t *testing.T) {
 	// Migration should have been skipped (no panic, AI stays disabled)
 	if cfg.AI.Enabled {
 		t.Fatal("migration should have been skipped when backup fails")
+	}
+}
+
+func TestMigrateFromLegacy_QingYunKeBecomesPrimary(t *testing.T) {
+	cfg := &Config{RobotMode: "qingyunke"}
+
+	MigrateFromLegacy(cfg, "")
+
+	if !cfg.AI.Enabled {
+		t.Fatal("expected AI.Enabled=true after migration")
+	}
+	if cfg.AI.PrimaryProvider != "qingyunke" {
+		t.Fatalf("expected qingyunke primary provider, got %q", cfg.AI.PrimaryProvider)
+	}
+	if cfg.AI.FallbackProvider != "" {
+		t.Fatalf("expected no implicit fallback provider, got %q", cfg.AI.FallbackProvider)
+	}
+}
+
+func TestMigrateFromLegacy_UnknownModeStaysDisabled(t *testing.T) {
+	cfg := &Config{RobotMode: "custom-provider"}
+
+	MigrateFromLegacy(cfg, "")
+
+	if cfg.AI.Enabled {
+		t.Fatal("unknown legacy mode must not enable AI")
 	}
 }

@@ -28,30 +28,36 @@ type Config struct {
 	FuzzyMatchCmd bool   `json:",default=false"` // 模糊匹配关键字
 	RobotName     string `json:",default=花花"`    // 机器人名称
 	// DEPRECATED: use AI instead
-	RobotMode string `json:",default=QingYunKe,options=QingYunKe|ChatGPT"` // 机器人服务
+	// Keep the legacy value permissive. Old and third-party configs must be
+	// loadable even when the legacy chat mode is empty or unknown; runtime code
+	// decides whether the compatibility path can actually be used.
+	RobotMode string `json:",optional"` // 机器人服务
 	// DEPRECATED: use AI instead
 	ChatGPT struct { // GPT的配置
-		APIUrl   string `json:",default=https://api.openai.com/v1"`
+		APIUrl   string `json:",optional"`
 		APIToken string `json:",optional"`
-		Prompt   string `json:",default=你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"`
+		Prompt   string `json:",optional"`
 		Limit    bool   `json:",default=true"`
-		Model    string `json:",default=gpt-4o-mini"`
+		Model    string `json:",optional"`
 	}
 
 	// AI v2 AI subsystem configuration
 	AI struct {
-		Enabled         bool   `json:",default=false"`
-		PrimaryProvider string `json:",default=openai,options=openai|qingyunke"`
+		Enabled bool `json:",default=false"`
+		// Provider names are resolved by the provider registry at runtime. Do not
+		// constrain them in the config decoder: AI is optional, and future/custom
+		// providers must not make the whole worker config unloadable.
+		PrimaryProvider string `json:",optional"`
 		PrimaryConfig   struct {
-			APIUrl      string  `json:",default=https://api.openai.com/v1"`
+			APIUrl      string  `json:",optional"`
 			APIToken    string  `json:",optional"`
-			Model       string  `json:",default=gpt-4o-mini"`
+			Model       string  `json:",optional"`
 			Temperature float64 `json:",default=0.7,optional"`
 			MaxTokens   int     `json:",default=0,optional"`
 		} `json:",optional"`
-		FallbackProvider string `json:",default=qingyunke,optional"`
+		FallbackProvider string `json:",optional"`
 		FallbackConfig   struct {
-			APIUrl   string `json:",default=http://api.qingyunke.com,optional"`
+			APIUrl   string `json:",optional"`
 			APIToken string `json:",optional"`
 			Model    string `json:",optional"`
 		} `json:",optional"`
@@ -60,7 +66,7 @@ type Config struct {
 		QPSLimit        float64 `json:",default=1"`
 		UserCooldownSec int     `json:",default=5"`
 		RetryCount      int     `json:",default=1"`
-		FallbackText    string  `json:",default=猴屁股要被玩坏啦(｡•́︿•̀｡) ♥"`
+		FallbackText    string  `json:",default=AI服务暂时不可用，请稍后再试"`
 	} `json:",optional"`
 
 	// 欢迎配置

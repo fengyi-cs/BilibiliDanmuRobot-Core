@@ -14,16 +14,27 @@ import (
 func RequestChatgptRobot(msg string, svcCtx *svc.ServiceContext) (string, error) {
 	// c := gogpt.NewClient(svcCtx.Config.ChatGPT.APIToken)
 	cfg := gogpt.DefaultConfig(svcCtx.Config.ChatGPT.APIToken)
-	cfg.BaseURL = svcCtx.Config.ChatGPT.APIUrl
+	apiURL := svcCtx.Config.ChatGPT.APIUrl
+	if apiURL == "" {
+		apiURL = "https://api.openai.com/v1"
+	}
+	cfg.BaseURL = apiURL
 	c := gogpt.NewClientWithConfig(cfg)
 	ctx := context.Background()
 	msgs := ""
 	prompt := svcCtx.Config.ChatGPT.Prompt
+	if prompt == "" {
+		prompt = "你是一个非常幽默的机器人助理，可以使用emoji表情符号，可以使用颜文字"
+	}
 	if svcCtx.Config.ChatGPT.Limit {
 		prompt += fmt.Sprintf(" 尽可能的在%v个字内回答", svcCtx.Config.DanmuLen)
 	}
+	model := svcCtx.Config.ChatGPT.Model
+	if model == "" {
+		model = "gpt-4o-mini"
+	}
 	req := gogpt.ChatCompletionRequest{
-		Model: svcCtx.Config.ChatGPT.Model, //gogpt.GPT3Dot5Turbo0613,
+		Model: model,
 		Messages: []gogpt.ChatCompletionMessage{
 			{
 				Role: gogpt.ChatMessageRoleAssistant,
