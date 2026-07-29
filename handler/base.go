@@ -55,14 +55,32 @@ type wsHandler struct {
 func NewWsHandler() WsHandler {
 	ctx, err := mustloadConfig()
 	if err != nil {
+		logx.Error(err)
 		return nil
 	}
-	ws := new(wsHandler)
-	ws.initStart = false
-	err = ws.starthttp()
+	ws, err := newWsHandler(ctx)
 	if err != nil {
 		logx.Error(err)
 		return nil
+	}
+	return ws
+}
+
+// NewWsHandlerWithConfig creates a handler from an already resolved runtime
+// config. Multi-instance callers should use this constructor so the Core does
+// not reload the legacy single-process config and discard room overrides.
+func NewWsHandlerWithConfig(c config.Config) (WsHandler, error) {
+	return newWsHandler(svc.NewServiceContext(c))
+}
+
+func newWsHandler(ctx *svc.ServiceContext) (WsHandler, error) {
+	if ctx == nil || ctx.Config == nil {
+		return nil, errors.New("初始化弹幕处理器失败：运行时配置为空")
+	}
+	ws := new(wsHandler)
+	ws.initStart = false
+	if err := ws.starthttp(); err != nil {
+		return nil, fmt.Errorf("初始化登录状态失败: %w", err)
 	}
 	ws.client = client.NewClient(ctx.Config.RoomId)
 	ws.client.SetCookie(http.CookieStr)
@@ -76,42 +94,60 @@ func NewWsHandler() WsHandler {
 	// 设置uid作为基本配置
 	strUserId, ok := http.CookieList["DedeUserID"]
 	if !ok {
-		logx.Infof("uid加载失败，请重新登录")
-		return nil
+		return nil, errors.New("uid加载失败，请重新登录")
 	}
-	ws.userId, err = strconv.Atoi(strUserId)
-	ctx.RobotID = strUserId
-	roominfo, err := http.RoomInit(ctx.Config.RoomId)
+	userID, err := strconv.Atoi(strUserId)
 	if err != nil {
-		logx.Error(err)
-		//return nil
+		return nil, fmt.Errorf("解析登录用户 uid 失败: %w", err)
 	}
-	ctx.UserID = roominfo.Data.Uid
-	return ws
+	ws.userId = userID
+	ctx.RobotID = strUserId
+	roomUserID, err := resolveRoomUserID(ctx.Config.RoomId, http.RoomInit)
+	if err != nil {
+		return nil, err
+	}
+	ctx.UserID = roomUserID
+	return ws, nil
 }
+
 func (ws *wsHandler) ReloadConfig() error {
 	ctx, err := mustloadConfig()
-	oldconfig := *ws.svc.Config
 	if err != nil {
 		return err
 	}
-	ws.svc.Config = ctx.Config
+	return ws.reloadConfig(ctx)
+}
+
+// ReloadConfigWithConfig reloads a handler from an explicit, fully resolved
+// config instead of falling back to etc/bilidanmaku-api.yaml.
+func (ws *wsHandler) ReloadConfigWithConfig(c config.Config) error {
+	return ws.reloadConfig(svc.NewServiceContext(c))
+}
+
+func (ws *wsHandler) reloadConfig(ctx *svc.ServiceContext) error {
+	if ctx == nil || ctx.Config == nil {
+		return errors.New("重载弹幕处理器失败：运行时配置为空")
+	}
+	oldconfig := *ws.svc.Config
 	if ctx.Config.RoomId != oldconfig.RoomId {
 		logx.Infof("房间号更改，更换房间号 ：%v", ctx.Config.RoomId)
-		ws.client.Stop()
-		ws.client = client.NewClient(ctx.Config.RoomId)
-		ws.client.SetCookie(http.CookieStr)
-		roominfo, err := http.RoomInit(ctx.Config.RoomId)
-		if err != nil {
-			logx.Error(err)
-			//return err
-		}
-		ctx.UserID = roominfo.Data.Uid
-		err = ws.client.Start()
+		roomUserID, err := resolveRoomUserID(ctx.Config.RoomId, http.RoomInit)
 		if err != nil {
 			return err
 		}
+		ctx.UserID = roomUserID
+		ws.client.Stop()
+		ws.client = client.NewClient(ctx.Config.RoomId)
+		ws.client.SetCookie(http.CookieStr)
+		// Preserve the ServiceContext pointer already shared with background
+		// logic goroutines while replacing all room-scoped dependencies.
+		*ws.svc = *ctx
+		if err := ws.client.Start(); err != nil {
+			return err
+		}
 		ws.registerHandler()
+	} else {
+		ws.svc.Config = ctx.Config
 	}
 	if ctx.Config.CronDanmu != oldconfig.CronDanmu || !areSlicesEqual(ctx.Config.CronDanmuList, oldconfig.CronDanmuList) {
 		logx.Info("识别到定时弹幕配置发生变化，重新加载")
@@ -123,6 +159,17 @@ func (ws *wsHandler) ReloadConfig() error {
 	return nil
 }
 
+func resolveRoomUserID(roomID int, roomInit func(int) (*entity.RoomInitInfo, error)) (int64, error) {
+	roomInfo, err := roomInit(roomID)
+	if err != nil {
+		return 0, fmt.Errorf("初始化直播间 %d 失败: %w", roomID, err)
+	}
+	if roomInfo == nil {
+		return 0, fmt.Errorf("初始化直播间 %d 失败: 返回数据为空", roomID)
+	}
+	return roomInfo.Data.Uid, nil
+}
+
 type WsHandler interface {
 	InitStartWsClient()
 	StopWsClient()
@@ -131,6 +178,7 @@ type WsHandler interface {
 	StartWsClient() error
 	starthttp() error
 	ReloadConfig() error
+	ReloadConfigWithConfig(c config.Config) error
 	GetSvc() svc.ServiceContext
 	GetUserinfo() *entity.UserinfoLite
 }
