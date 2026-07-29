@@ -22,6 +22,31 @@ type ServiceContext struct {
 		InteractWord       bool
 	}
 	RobotID string //机器人uid
+
+	runtimeConfigChanged func(config.Config, string)
+}
+
+// SetRuntimeConfigChanged registers an observer for temporary runtime config
+// changes (for example, an anchor command received from the live room). The
+// observer is deliberately runtime-only; persistence remains the control
+// plane's responsibility.
+func (s *ServiceContext) SetRuntimeConfigChanged(observer func(config.Config, string)) {
+	if s == nil {
+		return
+	}
+	s.runtimeConfigChanged = observer
+}
+
+// NotifyRuntimeConfigChanged publishes a snapshot after a runtime-only config
+// mutation. Callers should mutate Config completely before invoking it.
+func (s *ServiceContext) NotifyRuntimeConfigChanged(source string) {
+	if s == nil || s.Config == nil {
+		return
+	}
+	observer := s.runtimeConfigChanged
+	if observer != nil {
+		observer(*s.Config, source)
+	}
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {
