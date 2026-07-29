@@ -124,6 +124,10 @@ func (ws *wsHandler) ReloadConfigWithConfig(c config.Config) error {
 	return ws.reloadConfig(svc.NewServiceContext(c))
 }
 
+func (ws *wsHandler) SetRuntimeConfigChanged(observer func(config.Config, string)) {
+	ws.svc.SetRuntimeConfigChanged(observer)
+}
+
 func (ws *wsHandler) reloadConfig(ctx *svc.ServiceContext) error {
 	if ctx == nil || ctx.Config == nil {
 		return errors.New("重载弹幕处理器失败：运行时配置为空")
@@ -179,6 +183,7 @@ type WsHandler interface {
 	starthttp() error
 	ReloadConfig() error
 	ReloadConfigWithConfig(c config.Config) error
+	SetRuntimeConfigChanged(func(config.Config, string))
 	GetSvc() svc.ServiceContext
 	GetUserinfo() *entity.UserinfoLite
 }
@@ -388,7 +393,6 @@ func (w *wsHandler) corndanmuStart() {
 			}
 		}
 	}
-	w.corndanmu.Start()
 }
 func mustloadConfig() (*svc.ServiceContext, error) {
 	dir := "./token"
