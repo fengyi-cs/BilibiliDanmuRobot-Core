@@ -159,6 +159,53 @@ func TestAnchorRuntimeConfigCheckUsesRobotNameAndCurrentSwitches(t *testing.T) {
 	}
 }
 
+func TestUnauthorizedConfigCheckCommandSkipsAIInteraction(t *testing.T) {
+	ctx := svc.NewTestServiceContext(config.Config{
+		RobotName:          "猴屁股",
+		TalkRobotCmd:       "猴屁股",
+		FuzzyMatchCmd:      true,
+		CommandAllowedUIDs: []int64{84},
+	})
+	ctx.UserID = 42
+	called := 0
+	ctx.SetRuntimeConfigChanged(func(config.Config, string) error {
+		called++
+		return nil
+	})
+
+	if !DoCMDProcess("查看猴屁股配置", "85", ctx) {
+		t.Fatal("config check command was not reserved from normal AI interaction")
+	}
+	if called != 0 {
+		t.Fatalf("config inspection unexpectedly changed runtime config %d times", called)
+	}
+}
+
+func TestRuntimeConfigCheckResponseAllowsConfiguredController(t *testing.T) {
+	ctx := svc.NewTestServiceContext(config.Config{
+		RobotName:          "猴屁股",
+		InteractWord:       true,
+		ThanksGift:         true,
+		KeywordReply:       true,
+		CronDanmu:          true,
+		CommandAllowedUIDs: []int64{84},
+	})
+	ctx.UserID = 42
+
+	response, handled := runtimeConfigCheckResponse("查看猴屁股配置", "84", ctx)
+	if !handled {
+		t.Fatal("configured controller's config check command was not handled")
+	}
+	if want := "猴屁股配置：欢迎开 礼物感谢开 关键词回复开 定时弹幕开"; response != want {
+		t.Fatalf("response = %q, want %q", response, want)
+	}
+
+	response, handled = runtimeConfigCheckResponse("查看猴屁股配置", "85", ctx)
+	if !handled || response != "" {
+		t.Fatalf("unauthorized response = %q, handled = %v; want empty reserved command", response, handled)
+	}
+}
+
 func TestRuntimeCommandControllerIncludesAnchorAndConfiguredUIDs(t *testing.T) {
 	ctx := svc.NewTestServiceContext(config.Config{CommandAllowedUIDs: []int64{84}})
 	ctx.UserID = 42

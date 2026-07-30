@@ -12,6 +12,8 @@ import (
 
 const liveCommandSourcePrefix = "live_danmu_command:"
 
+// IsRuntimeCommandController reports whether uid may use live-room controls
+// and inspect the current runtime configuration.
 func IsRuntimeCommandController(uid string, svcCtx *svc.ServiceContext) bool {
 	parsedUID, ok := parsePositiveUID(uid, svcCtx)
 	if !ok {
@@ -28,11 +30,6 @@ func IsRuntimeCommandController(uid string, svcCtx *svc.ServiceContext) bool {
 	return false
 }
 
-func isAnchor(uid string, svcCtx *svc.ServiceContext) bool {
-	parsedUID, ok := parsePositiveUID(uid, svcCtx)
-	return ok && parsedUID == svcCtx.UserID
-}
-
 func parsePositiveUID(uid string, svcCtx *svc.ServiceContext) (int64, bool) {
 	if svcCtx == nil || svcCtx.Config == nil {
 		return 0, false
@@ -41,15 +38,17 @@ func parsePositiveUID(uid string, svcCtx *svc.ServiceContext) (int64, bool) {
 	return parsedUID, err == nil && parsedUID > 0
 }
 
-// DoCMDProcess handles a recognized management or anchor inspection command.
+// DoCMDProcess handles a recognized management or configuration inspection command.
 // The return value lets the caller skip normal keyword/AI interactions so a
 // management command produces only its dedicated response.
 func DoCMDProcess(msg, uid string, svcCtx *svc.ServiceContext) bool {
 	if svcCtx == nil || svcCtx.Config == nil {
 		return false
 	}
-	if isAnchor(uid, svcCtx) && msg == runtimeConfigCheckCommand(*svcCtx.Config) {
-		logic.PushToBulletSender(runtimeConfigSummary(*svcCtx.Config))
+	if response, handled := runtimeConfigCheckResponse(msg, uid, svcCtx); handled {
+		if response != "" {
+			logic.PushToBulletSender(response)
+		}
 		return true
 	}
 	if !IsRuntimeCommandController(uid, svcCtx) {
@@ -70,6 +69,19 @@ func DoCMDProcess(msg, uid string, svcCtx *svc.ServiceContext) bool {
 	}
 	logic.PushToBulletSender(successMessage)
 	return true
+}
+
+// runtimeConfigCheckResponse claims the exact inspection command for every
+// sender, preventing it from falling through to fuzzy AI matching. Only the
+// anchor and explicitly authorized controllers receive the configuration.
+func runtimeConfigCheckResponse(msg, uid string, svcCtx *svc.ServiceContext) (string, bool) {
+	if msg != runtimeConfigCheckCommand(*svcCtx.Config) {
+		return "", false
+	}
+	if !IsRuntimeCommandController(uid, svcCtx) {
+		return "", true
+	}
+	return runtimeConfigSummary(*svcCtx.Config), true
 }
 
 func applyRuntimeControlCommand(msg string, svcCtx *svc.ServiceContext) (string, bool) {
