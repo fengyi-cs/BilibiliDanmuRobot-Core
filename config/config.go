@@ -52,6 +52,7 @@ type Config struct {
 		// providers must not make the whole worker config unloadable.
 		PrimaryProvider string `json:",optional"`
 		PrimaryConfig   struct {
+			APIProtocol string  `json:",default=auto,optional"`
 			APIUrl      string  `json:",optional"`
 			APIToken    string  `json:",optional"`
 			Model       string  `json:",optional"`

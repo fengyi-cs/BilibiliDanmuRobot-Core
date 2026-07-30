@@ -28,5 +28,20 @@ type Provider interface {
 	Chat(ctx context.Context, messages []Message, cfg Config) (reply string, usage TokenUsage, err error)
 }
 
+// ProtocolReporter is implemented by providers that can report the concrete
+// wire protocol used by their most recent successful request. It is useful to
+// make an automatically detected gateway protocol visible to diagnostics and
+// connection-test UIs without widening the core Provider contract.
+type ProtocolReporter interface {
+	Protocol() string
+}
+
+// ProtocolAttemptReporter exposes the concrete protocol used by the most
+// recent request attempt, including a failed attempt. Diagnostics use it to
+// name the exact endpoint that failed in automatic mode.
+type ProtocolAttemptReporter interface {
+	AttemptedProtocol() string
+}
+
 // Factory creates a Provider from a Config.
 type Factory func(cfg Config) (Provider, error)

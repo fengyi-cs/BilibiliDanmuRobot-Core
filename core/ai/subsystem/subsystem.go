@@ -67,6 +67,7 @@ func New(cfg Config) (*Subsystem, error) {
 		"api_url":   ai.PrimaryConfig.APIUrl,
 		"api_token": ai.PrimaryConfig.APIToken,
 		"model":     ai.PrimaryConfig.Model,
+		"api_mode":  ai.PrimaryConfig.APIProtocol,
 	}
 	primaryCfg["temperature"] = strconv.FormatFloat(ai.PrimaryConfig.Temperature, 'f', -1, 64)
 	if ai.PrimaryConfig.MaxTokens > 0 {
