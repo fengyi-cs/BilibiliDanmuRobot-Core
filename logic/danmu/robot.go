@@ -33,8 +33,8 @@ func DoDanmuProcess(msg string, svcCtx *svc.ServiceContext, reply ...*entity.Dan
 		logic.PushToBulletSender("发送「查询弹幕」查询自己近三天的弹幕数")
 		logic.PushToBulletSender("发送「X月盲盒」查询在本直播间的盲盒盈亏")
 		logic.PushToBulletSender("发送「抽签」即可抽签")
-		logic.PushToBulletSender("主播发送「关闭欢迎弹幕」即可关闭欢迎弹幕")
-		logic.PushToBulletSender("主播发送「开启欢迎弹幕」即可开启欢迎弹幕")
+		logic.PushToBulletSender("主播或授权管理员可发送管理指令调整互动开关")
+		logic.PushToBulletSender(fmt.Sprintf("主播发送「%s」可检查开关状态", runtimeConfigCheckCommand(*svcCtx.Config)))
 		logic.PushToBulletSender("本软件为永久免费软件")
 	}
 	if strings.Compare("@我是谁", msg) == 0 {
