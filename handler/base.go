@@ -124,8 +124,21 @@ func (ws *wsHandler) ReloadConfigWithConfig(c config.Config) error {
 	return ws.reloadConfig(svc.NewServiceContext(c))
 }
 
-func (ws *wsHandler) SetRuntimeConfigChanged(observer func(config.Config, string)) {
-	ws.svc.SetRuntimeConfigChanged(observer)
+func (ws *wsHandler) SetRuntimeConfigChanged(observer func(config.Config, string) error) {
+	ws.svc.SetRuntimeConfigChanged(func(effective config.Config, source string) error {
+		if observer != nil {
+			if err := observer(effective, source); err != nil {
+				return err
+			}
+		}
+		if source == "live_danmu_command:关闭定时弹幕" || source == "live_danmu_command:开启定时弹幕" {
+			for _, entry := range ws.corndanmu.Entries() {
+				ws.corndanmu.Remove(entry.ID)
+			}
+			ws.corndanmuStart()
+		}
+		return nil
+	})
 }
 
 func (ws *wsHandler) reloadConfig(ctx *svc.ServiceContext) error {
@@ -183,7 +196,7 @@ type WsHandler interface {
 	starthttp() error
 	ReloadConfig() error
 	ReloadConfigWithConfig(c config.Config) error
-	SetRuntimeConfigChanged(func(config.Config, string))
+	SetRuntimeConfigChanged(func(config.Config, string) error)
 	GetSvc() svc.ServiceContext
 	GetUserinfo() *entity.UserinfoLite
 }

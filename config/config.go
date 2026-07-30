@@ -18,6 +18,9 @@ type Config struct {
 	PKNotice     bool   `json:",default=true"`  // PK信息开关
 	ShowBlockMsg bool   `json:",default=false"` // 禁言提醒开关
 	GoodbyeInfo  string `json:",optional"`      // 下播自动发送的话
+	// CommandAllowedUIDs grants additional users permission to run live-room
+	// runtime control commands. The room owner is always authorized separately.
+	CommandAllowedUIDs []int64 `json:",optional"`
 
 	// 关键字回复
 	KeywordReply     bool              `json:",default=false"` //关键词回复开关

@@ -23,30 +23,30 @@ type ServiceContext struct {
 	}
 	RobotID string //机器人uid
 
-	runtimeConfigChanged func(config.Config, string)
+	runtimeConfigChanged func(config.Config, string) error
 }
 
-// SetRuntimeConfigChanged registers an observer for temporary runtime config
-// changes (for example, an anchor command received from the live room). The
-// observer is deliberately runtime-only; persistence remains the control
-// plane's responsibility.
-func (s *ServiceContext) SetRuntimeConfigChanged(observer func(config.Config, string)) {
+// SetRuntimeConfigChanged registers an observer for runtime config changes
+// received from the live room. Managed workers use the observer to ask the
+// control plane to persist the corresponding behavior-profile switch.
+func (s *ServiceContext) SetRuntimeConfigChanged(observer func(config.Config, string) error) {
 	if s == nil {
 		return
 	}
 	s.runtimeConfigChanged = observer
 }
 
-// NotifyRuntimeConfigChanged publishes a snapshot after a runtime-only config
-// mutation. Callers should mutate Config completely before invoking it.
-func (s *ServiceContext) NotifyRuntimeConfigChanged(source string) {
+// NotifyRuntimeConfigChanged publishes a snapshot after a config mutation.
+// Callers should roll back the mutation when the observer returns an error.
+func (s *ServiceContext) NotifyRuntimeConfigChanged(source string) error {
 	if s == nil || s.Config == nil {
-		return
+		return nil
 	}
 	observer := s.runtimeConfigChanged
 	if observer != nil {
-		observer(*s.Config, source)
+		return observer(*s.Config, source)
 	}
+	return nil
 }
 
 func NewServiceContext(c config.Config) *ServiceContext {

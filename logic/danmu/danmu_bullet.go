@@ -8,7 +8,6 @@ import (
 	"github.com/xbclub/BilibiliDanmuRobot-Core/svc"
 	"github.com/zeromicro/go-zero/core/logx"
 	"regexp"
-	"strconv"
 	"strings"
 	"sync/atomic"
 )
@@ -143,7 +142,11 @@ func handleDanmuMessage(msg string, svcCtx *svc.ServiceContext, re *regexp.Regex
 	}
 
 	overloaded := len(danmuHandler.danmuChan) > danmuOverloadCut
-	if len(danmumsg) > 0 && uid != svcCtx.RobotID {
+	commandHandled := false
+	if len(danmumsg) > 0 {
+		commandHandled = DoCMDProcess(danmumsg, uid, svcCtx)
+	}
+	if len(danmumsg) > 0 && uid != svcCtx.RobotID && !commandHandled {
 		if !overloaded {
 			DoDanmuProcess(danmumsg, svcCtx, reply)
 			if svcCtx.Config.DanmuCntEnable {
@@ -164,9 +167,6 @@ func handleDanmuMessage(msg string, svcCtx *svc.ServiceContext, re *regexp.Regex
 		if svcCtx.Config.BlindBoxStat {
 			DoBlindBoxStat(danmumsg, uid, username, svcCtx, reply)
 		}
-	}
-	if len(danmumsg) > 0 && uid == strconv.FormatInt(svcCtx.UserID, 10) {
-		DoCMDProcess(danmumsg, uid, svcCtx)
 	}
 	if tagExtra.ReplyMid > 0 {
 		danmumsg = fmt.Sprintf("@%s %s", tagExtra.ReplyUname, danmumsg)
